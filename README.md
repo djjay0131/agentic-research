@@ -122,6 +122,7 @@ repo/
 | `/research:citation-matrix` | Verify every citation against Crossref / arXiv / OpenAlex |
 | `/research:originality-check` | Overlap, self-plagiarism, unverified claims |
 | `/research:peer-review` | Independent methods, venue and reader reviews plus a meta-review (advisory) |
+| `/research:find-venue` | Find and rank candidate venues, top tier first, with evidence |
 
 ### Agents
 
@@ -137,6 +138,7 @@ repo/
 | `methods-reviewer` | Peer review: is the method sound? |
 | `venue-reviewer` | Peer review: is it new, and does it fit the venue? |
 | `reader-reviewer` | Peer review: does it land for a reader? |
+| `venue-scout` | Finds and ranks candidate venues before one is chosen |
 | `memory-agent` | Keeps the memory bank current |
 
 ### Peer review
@@ -163,6 +165,31 @@ reviewed commit is on the current branch. A paper changed since its review is
 only ever a warning, because fixing what reviewers found changes the paper; when
 to re-review is a human call. CI checks the record; it does not generate
 reviews, so no API key is involved.
+
+### Choosing a venue
+
+`/research:find-venue` runs the `venue-scout` role: it tallies the venues your
+own bibliography already cites, widens the set through DBLP, OpenAlex and
+Crossref, then establishes each candidate's tier from a **named external
+ranking** (CORE, CCF, Scholar h5-index, Scimago, JCR, or the venue's own
+acceptance rate) and each deadline from the **venue's own call page**. A tier
+with no source is recorded as `unverified`, never as a guess, and a deadline
+that no call confirmed is never written as a date.
+
+Candidates are ordered top tier first, but every row carries a fit verdict, the
+honest argument against it, and a feasibility call against the state of the work
+and the current page count — so a flagship that would bounce the paper does not
+outrank a strong venue that wants it.
+
+Output is two control-plane records under `<construction>/requirements/`:
+`venues.json` (canonical) and `venue-shortlist.md` (generated mirror). The
+`venues` check validates them when they exist and is silent when they do not.
+Nothing is decided for you: `/research:find-venue --adopt <venue-id>` is the
+only mode that writes the delta's `## Venue` table, and it refuses an id that
+is not in the evidenced shortlist.
+
+This sits upstream of `/research:peer-review` — `venue-reviewer` reviews against
+the venue already named in the delta; `venue-scout` helps name it.
 
 ### Scripts, installed into your repo
 

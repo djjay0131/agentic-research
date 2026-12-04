@@ -719,6 +719,252 @@ for (const field of ['paper_commit', 'paper_tree', 'plugin_version']) {
 }
 
 /* ------------------------------------------------------------------------- */
+/* §4e Venue shortlist                                                       */
+/* ------------------------------------------------------------------------- */
+
+function venueResults(run, check = 'venues') {
+  return run.data.results.filter((r) => r.check === check);
+}
+
+function assertVenues(run, check, expectedStatuses, messagePattern) {
+  const got = venueResults(run, check);
+  assert.deepEqual(
+    got.map((r) => r.status).sort(),
+    [...expectedStatuses].sort(),
+    `unexpected ${check} statuses: ${JSON.stringify(got)}`
+  );
+  if (messagePattern) {
+    assert.ok(got.some((r) => messagePattern.test(r.message)),
+      `no ${check} result matched ${messagePattern}: ${JSON.stringify(got)}`);
+  }
+}
+
+const EVIDENCE = [{
+  basis: 'CORE2023',
+  value: 'A*',
+  source_url: 'https://portal.core.edu.au/conf-ranks/?search=FixtureConf',
+  retrieved_on: '2026-11-14',
+}];
+
+function venueRecord(overrides = {}) {
+  return {
+    id: 'fixtureconf-2027',
+    name: 'FixtureConf',
+    acronym: 'FixtureConf',
+    kind: 'conference',
+    tier: 'top',
+    tier_evidence: EVIDENCE,
+    deadline: {
+      full_paper: '2099-03-26',
+      cycle: 'current',
+      source_url: 'https://example.org/call',
+      retrieved_on: '2026-11-14',
+    },
+    ...overrides,
+  };
+}
+
+function addShortlist(dir, records, { mirror = true } = {}) {
+  write(dir, 'llm/construction/requirements/venues.json',
+    `${JSON.stringify(records, null, 2)}\n`);
+  if (mirror) {
+    write(dir, 'llm/construction/requirements/venue-shortlist.md',
+      '# Venue shortlist\n');
+  }
+}
+
+test('§4e no shortlist at all: PASS, and nothing is implied', () => {
+  const { dir } = createFixture();
+  try {
+    const run = runChecker(dir);
+    assert.ok(run.data, `checker did not emit JSON: ${run.stderr}`);
+    assertVenues(run, 'venues', ['PASS'], /no venue shortlist \(optional/);
+    assert.deepEqual(venueResults(run, 'venues.adopted'), []);
+    assert.deepEqual(venueResults(run, 'venues.deadlines'), []);
+  } finally { cleanup(dir); }
+});
+
+test('§4e a clean shortlist whose record matches the declared venue: PASS', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord()]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS'], /1 candidate\(s\)/);
+    assertVenues(run, 'venues.adopted', ['PASS'], /appears in the shortlist/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e a mirror with no canonical JSON: FAIL', () => {
+  const { dir } = createFixture();
+  try {
+    write(dir, 'llm/construction/requirements/venue-shortlist.md', '# Venue shortlist\n');
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['FAIL'], /exists without .*venues\.json/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e canonical JSON with no mirror: PASS plus a mirror warning', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord()], { mirror: false });
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS']);
+    assertVenues(run, 'venues.mirror', ['WARN'], /no .*venue-shortlist\.md mirror/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e a ranked tier with no evidence: FAIL', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({ tier_evidence: [] })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['FAIL'], /tier "top" with no tier_evidence/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e tier_evidence with no retrieved_on: FAIL', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({
+      tier_evidence: [{ basis: 'CORE2023', value: 'A*', source_url: 'https://x' }],
+    })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['FAIL'], /tier_evidence\[0\] has no retrieved_on/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e tier "unverified" with no evidence is allowed: PASS', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({ tier: 'unverified', tier_evidence: [] })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS']);
+  } finally { cleanup(dir); }
+});
+
+test('§4e an unknown tier value: FAIL', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({ tier: 'A*' })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['FAIL'], /tier "A\*" is not one of/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e a deadline with no source_url: FAIL', () => {
+  const { dir } = createFixture();
+  try {
+    const r = venueRecord();
+    delete r.deadline.source_url;
+    addShortlist(dir, [r]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['FAIL'], /a deadline with no source_url/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e an estimated deadline needs no source_url: PASS', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({
+      deadline: {
+        full_paper: '2099-03-26',
+        cycle: 'previous',
+        estimated_from_prior_cycle: true,
+        retrieved_on: '2026-11-14',
+      },
+    })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS']);
+  } finally { cleanup(dir); }
+});
+
+test('§4e a passed deadline still marked current: WARN', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({
+      deadline: {
+        full_paper: '2020-03-26',
+        cycle: 'current',
+        source_url: 'https://example.org/call',
+        retrieved_on: '2020-01-01',
+      },
+    })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS']);
+    assertVenues(run, 'venues.deadlines', ['WARN'], /deadline already passed/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e a passed deadline marked previous cycle: no warning', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({
+      deadline: {
+        full_paper: '2020-03-26',
+        cycle: 'previous',
+        estimated_from_prior_cycle: true,
+        source_url: 'https://example.org/call',
+        retrieved_on: '2020-01-01',
+      },
+    })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS']);
+    assert.deepEqual(venueResults(run, 'venues.deadlines'), []);
+  } finally { cleanup(dir); }
+});
+
+test('§4e duplicate ids: FAIL', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord(), venueRecord()]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['FAIL'], /duplicate id "fixtureconf-2027"/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e a declared venue that is nowhere in the shortlist: WARN', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, [venueRecord({
+      id: 'otherconf-2027', name: 'OtherConf', acronym: 'OtherConf',
+    })]);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS']);
+    assertVenues(run, 'venues.adopted', ['WARN'], /the delta declares "FixtureConf"/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e malformed JSON: FAIL, and the checker still finishes', () => {
+  const { dir } = createFixture();
+  try {
+    write(dir, 'llm/construction/requirements/venues.json', '{ not json\n');
+    const run = runChecker(dir);
+    assert.ok(run.data, `checker did not emit JSON: ${run.stderr}`);
+    assertVenues(run, 'venues', ['FAIL'], /is not valid JSON/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e an object with a candidates array is accepted: PASS', () => {
+  const { dir } = createFixture();
+  try {
+    write(dir, 'llm/construction/requirements/venues.json',
+      `${JSON.stringify({ generated_on: '2026-11-14', candidates: [venueRecord()] }, null, 2)}\n`);
+    write(dir, 'llm/construction/requirements/venue-shortlist.md', '# Venue shortlist\n');
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['PASS'], /1 candidate\(s\)/);
+  } finally { cleanup(dir); }
+});
+
+test('§4e an empty candidate list: WARN', () => {
+  const { dir } = createFixture();
+  try {
+    addShortlist(dir, []);
+    const run = runChecker(dir);
+    assertVenues(run, 'venues', ['WARN'], /holds no candidates/);
+  } finally { cleanup(dir); }
+});
+
+/* ------------------------------------------------------------------------- */
 
 console.log(`\n${passed} passed, ${failed} failed\n`);
 if (failed) {

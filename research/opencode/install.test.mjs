@@ -118,21 +118,22 @@ function sourceAgentNames() {
     .sort();
 }
 
-const REVIEWERS = new Map([
-  ['methods-reviewer', 'methods'],
-  ['venue-reviewer', 'venue'],
-  ['reader-reviewer', 'reader'],
+const SCOPED_WRITES = new Map([
+  ['methods-reviewer', ['**/reviews/*/methods.md', '*/reviews/*/methods.md']],
+  ['venue-reviewer', ['**/reviews/*/venue.md', '*/reviews/*/venue.md']],
+  ['reader-reviewer', ['**/reviews/*/reader.md', '*/reviews/*/reader.md']],
+  ['venue-scout', [
+    '**/requirements/venues.json', '*/requirements/venues.json',
+    '**/requirements/venue-shortlist.md', '*/requirements/venue-shortlist.md',
+  ]],
 ]);
 
 function expectedPermissions(name, tools) {
   const expected = {};
-  const persona = REVIEWERS.get(name);
-  if (persona) {
-    expected.edit = {
-      '*': 'deny',
-      [`**/reviews/*/${persona}.md`]: 'allow',
-      [`*/reviews/*/${persona}.md`]: 'allow',
-    };
+  const allowed = SCOPED_WRITES.get(name);
+  if (allowed) {
+    expected.edit = { '*': 'deny' };
+    for (const glob of allowed) expected.edit[glob] = 'allow';
   } else if (!tools.has('Write') && !tools.has('Edit')) {
     expected.edit = 'deny';
   }

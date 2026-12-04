@@ -556,6 +556,114 @@ if (delta) {
   }
 }
 
+/* ---------- 4e. Venue shortlist records ---------- */
+{
+  // The shortlist is optional: a repo whose venue was never in doubt has none.
+  // When it exists, the evidence discipline is enforced — a tier with no
+  // source is the defect this check exists to catch.
+  if (!cfg.construction) {
+    warn('venues', 'no Construction Path in the delta — venue shortlist not checked');
+  } else {
+    const jsonRel = `${cfg.construction}/requirements/venues.json`;
+    const mirrorRel = `${cfg.construction}/requirements/venue-shortlist.md`;
+    const raw = read(jsonRel);
+
+    if (!raw) {
+      if (has(mirrorRel)) {
+        fail('venues', `${mirrorRel} exists without ${jsonRel} — the mirror is generated from the JSON, which is canonical`);
+      } else {
+        pass('venues', 'no venue shortlist (optional; /research:find-venue builds one)');
+      }
+    } else {
+      let records = null;
+      try {
+        const parsed = JSON.parse(raw);
+        records = Array.isArray(parsed) ? parsed : parsed.candidates;
+      } catch (e) {
+        fail('venues', `${jsonRel} is not valid JSON: ${e.message}`);
+      }
+
+      if (records && !Array.isArray(records)) {
+        fail('venues', `${jsonRel} must be an array of records, or an object with a "candidates" array`);
+      } else if (records) {
+        const RANKED = ['top', 'strong', 'respectable'];
+        const TIERS = [...RANKED, 'unranked', 'unverified'];
+        const today = new Date().toISOString().slice(0, 10);
+        const problems = [];
+        const stale = [];
+        const seen = new Set();
+
+        records.forEach((r, i) => {
+          const label = r && (r.id || r.acronym || r.name) || `record ${i + 1}`;
+          if (!r || typeof r !== 'object') { problems.push(`${label}: not an object`); return; }
+          for (const f of ['id', 'name', 'kind', 'tier']) {
+            if (!r[f]) problems.push(`${label}: missing "${f}"`);
+          }
+          if (r.id) {
+            if (seen.has(r.id)) problems.push(`duplicate id "${r.id}"`);
+            seen.add(r.id);
+          }
+          if (r.tier && !TIERS.includes(r.tier)) {
+            problems.push(`${label}: tier "${r.tier}" is not one of ${TIERS.join('|')}`);
+          }
+          // The core rule: a ranked tier must carry dated evidence.
+          if (RANKED.includes(r.tier)) {
+            const ev = Array.isArray(r.tier_evidence) ? r.tier_evidence : [];
+            if (!ev.length) {
+              problems.push(`${label}: tier "${r.tier}" with no tier_evidence — a tier read from memory is not a tier`);
+            } else {
+              ev.forEach((e, j) => {
+                if (!e || !e.basis) problems.push(`${label}: tier_evidence[${j}] has no basis`);
+                if (!e || !e.retrieved_on) problems.push(`${label}: tier_evidence[${j}] has no retrieved_on`);
+              });
+            }
+          }
+          const d = r.deadline;
+          if (d && typeof d === 'object') {
+            const next = d.full_paper || d.abstract;
+            if (next && /^\d{4}-\d{2}-\d{2}$/.test(next)) {
+              if (next < today && d.cycle !== 'previous') {
+                stale.push(`${label} (${next})`);
+              }
+            }
+            if (next && !d.source_url && !d.estimated_from_prior_cycle) {
+              problems.push(`${label}: a deadline with no source_url`);
+            }
+          }
+        });
+
+        if (!records.length) {
+          warn('venues', `${jsonRel} holds no candidates`);
+        } else if (problems.length) {
+          fail('venues', `${jsonRel}: ${problems.slice(0, 8).join('; ')}${problems.length > 8 ? ` (+${problems.length - 8} more)` : ''}`);
+        } else {
+          pass('venues', `${records.length} candidate(s), every ranked tier carries dated evidence`);
+        }
+
+        if (stale.length) {
+          warn('venues.deadlines', `deadline already passed and still marked current: ${stale.join(', ')} — run /research:find-venue --refresh`);
+        }
+
+        if (!has(mirrorRel)) {
+          warn('venues.mirror', `${jsonRel} has no ${mirrorRel} mirror — run /research:find-venue`);
+        }
+
+        // The adopted venue should be traceable to something that was evidenced.
+        const declared = (delta && (delta.match(/^\s*\|\s*Venue\s*\|\s*([^|]+?)\s*\|/im) || [])[1] || '').trim();
+        if (declared && !/^\{\{|^(none|tbd|unknown)$/i.test(declared)) {
+          const hit = records.some((r) => {
+            const hay = [r.id, r.acronym, r.name].filter(Boolean).join(' ').toLowerCase();
+            const needle = declared.toLowerCase();
+            return hay.includes(needle) || needle.includes((r.acronym || r.id || '').toLowerCase());
+          });
+          hit ? pass('venues.adopted', `declared venue "${declared}" appears in the shortlist`)
+              : warn('venues.adopted', `the delta declares "${declared}", which is not in ${jsonRel} — it was chosen outside the shortlist, or the shortlist predates it`);
+        }
+      }
+    }
+  }
+}
+
 /* ---------- 5b. Paper subtree is source-only ---------- */
 {
   // Only the top level of the subtree — build/ is where output is SUPPOSED to go.
