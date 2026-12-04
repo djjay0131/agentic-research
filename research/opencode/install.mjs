@@ -25,10 +25,19 @@ import { fileURLToPath } from 'node:url';
 const HERE = dirname(fileURLToPath(import.meta.url));
 const PLUGIN_ROOT = resolve(HERE, '..');
 const MANIFEST = 'research-install.json';
-const REVIEWERS = new Map([
-  ['methods-reviewer', 'methods'],
-  ['venue-reviewer', 'venue'],
-  ['reader-reviewer', 'reader'],
+// Agents whose own body promises they write a fixed set of files. OpenCode can
+// scope its edit permission by path, so the promise is enforced there rather
+// than merely documented. Each value is the list of glob pairs to allow.
+const SCOPED_WRITES = new Map([
+  ['methods-reviewer', ['**/reviews/*/methods.md', '*/reviews/*/methods.md']],
+  ['venue-reviewer', ['**/reviews/*/venue.md', '*/reviews/*/venue.md']],
+  ['reader-reviewer', ['**/reviews/*/reader.md', '*/reviews/*/reader.md']],
+  // venue-scout writes the two shortlist stores and nothing else: not the
+  // paper, not the delta, not the memory bank.
+  ['venue-scout', [
+    '**/requirements/venues.json', '*/requirements/venues.json',
+    '**/requirements/venue-shortlist.md', '*/requirements/venue-shortlist.md',
+  ]],
 ]);
 
 const USAGE = `Generate OpenCode support files from the agentic-research plugin.
@@ -136,16 +145,15 @@ function toolSet(fields) {
 
 function permissionBlock(name, tools) {
   const lines = ['permission:'];
-  const persona = REVIEWERS.get(name);
+  const allowed = SCOPED_WRITES.get(name);
 
-  if (persona) {
+  if (allowed) {
     // OpenCode 1.18.35 folds edit, write and patch into one "edit" permission.
-    // It can scope that permission by path, so each reviewer can write its own
-    // review file without being able to edit the paper.
+    // It can scope that permission by path, so an agent that promises to write
+    // only its own records cannot edit the paper.
     lines.push('  edit:');
     lines.push('    "*": deny');
-    lines.push(`    "**/reviews/*/${persona}.md": allow`);
-    lines.push(`    "*/reviews/*/${persona}.md": allow`);
+    for (const glob of allowed) lines.push(`    "${glob}": allow`);
   } else if (!tools.has('Write') && !tools.has('Edit')) {
     lines.push('  edit: deny');
   }

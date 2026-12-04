@@ -74,6 +74,12 @@ because the code side may draw on it too.
 | Submission Portal | {{PORTAL}} |
 | Anonymised | {{ANONYMOUS}} |
 
+<!-- Not sure yet? Run /research:find-venue. It writes an evidenced shortlist to
+     {{CONSTRUCTION_DIR}}/requirements/venues.json (canonical) and
+     venue-shortlist.md (mirror), and /research:find-venue --adopt <venue-id>
+     fills this table from the chosen record. Leave the rows as placeholders
+     until then; a wrong page limit here is worse than a missing one. -->
+
 <!-- Page Limit Counts: "body only" | "including references" | "including appendix" -->
 <!-- Template: acmart | IEEEtran | llncs | article | a custom class name.
      Mark it "article (PLACEHOLDER — awaiting <venue> class file)" if the real

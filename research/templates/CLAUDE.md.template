@@ -75,6 +75,7 @@ node {{PAPER_DIR}}/scripts/research-checks.mjs --compile   # full mechanical gat
 | `citation-agent` | The citation matrix; verifying references are real and correct |
 | `originality-agent` | Overlap, self-plagiarism, unverified claims — before submitting |
 | `review-agent` | The merge gate: citations, compile, placeholders, page limit |
+| `venue-scout` | Finding and ranking candidate venues before one is chosen |
 | `memory-agent` | End-of-session memory bank updates |
 
 ## Skills
@@ -85,6 +86,7 @@ node {{PAPER_DIR}}/scripts/research-checks.mjs --compile   # full mechanical gat
 | `/research:citation-matrix` | Rebuild and verify the whole citation matrix |
 | `/research:originality-check` | Run the originality review |
 | `/research:audit` | Check this repo against the plugin's current version |
+| `/research:find-venue` | Rank candidate venues for this document, top tier first |
 
 ## Ground rules
 

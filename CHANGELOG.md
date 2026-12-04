@@ -1,5 +1,82 @@
 # Changelog
 
+## 1.11.0 — 2026-12-04
+
+### Venue selection: `venue-scout` and `/research:find-venue`
+A new role, upstream of peer review. `venue-reviewer` reviews the paper against
+the venue already named in the delta; `venue-scout` helps name it. It finds and
+ranks candidates — conferences, journals, workshops, and funding programmes for
+a proposal — top tier first.
+
+The discipline is `citation-agent`'s, applied to venues: **a tier is unverified
+until it has been read off a named external ranking, and a deadline is
+unverified until it has been read off the venue's own call page.** Allowed tier
+bases are CORE, CCF, Scholar h5-index, OpenAlex, Scimago, JCR, and a venue's
+own published acceptance rate; each is recorded with its source URL and
+retrieval date. A ranked tier with no evidence is a defect the checker fails on.
+No source means `tier: "unverified"`, and a deadline no call confirmed is never
+written as a date.
+
+Discovery starts locally and offline: the venues the paper's own bibliography
+already cites, tallied from `references.json` or `<bib>`. That seeds DBLP,
+OpenAlex and Crossref lookups. Aggregator sites are for discovery only, never
+for a deadline.
+
+Ordering is by tier, as asked, but every candidate also carries a fit verdict
+tied to the delta's Core claim and Audience, the honest argument against it, and
+a feasibility call against the state of the work and the current page count. A
+top-tier venue with weak fit ranks below a strong venue with strong fit.
+
+Two stores under `<construction>/requirements/`, mirroring the citation stores:
+`venues.json` (canonical) and `venue-shortlist.md` (generated mirror).
+
+### It never decides
+`venue-scout` writes no delta, no paper, and no memory bank. Only
+`/research:find-venue --adopt <venue-id>` writes the delta's `## Venue` table,
+it refuses an id that is not in the evidenced shortlist, it refuses a
+previous-cycle deadline without confirmation, and it reports the `anonymity`,
+`page-limit` and `template` checks afterwards, because an adoption is the most
+common way those three start failing. The shortlist is kept, not deleted: a
+desk reject sends you back to the file, not back to zero.
+
+### New check: `venues`
+Optional by design — silent when no shortlist exists. When one does, it
+validates the schema and unique ids, fails on a ranked tier with no dated
+evidence or a deadline with no source, fails on a mirror without its canonical
+JSON, warns on a passed deadline still marked current, and warns when the
+delta's declared venue is nowhere in the shortlist.
+
+### Harness portability
+The role declares the capabilities it needs (`filesystem.read`,
+`filesystem.write`, `shell.exec`, `web.fetch`, `web.search`,
+`scholarly.lookup`, `human.request_decision`) and what degrades without each,
+per the 2026-10-01 harness-independence audit — the first agent to carry that
+block. The skill names the dispatch for Claude Code, OpenCode, a harness with
+no subagents, and a harness with no network: the last runs the local
+bibliography tally and marks every tier `unverified` rather than guessing.
+The OpenCode installer needed no code change to pick the role up; it
+enumerates agents and skills generically. Its reviewer map generalized into
+`SCOPED_WRITES`, so `venue-scout`'s promise to write only the two shortlist
+files is enforced by an OpenCode path permission rather than merely documented.
+Reviewer permissions are byte-identical to v1.10.0.
+
+### Tests
+22 new cases in the checks suite covering every `venues` outcome: no
+shortlist, a mirror without its JSON, a ranked tier with no evidence, evidence
+with no retrieval date, an unknown tier, a deadline with no source, an
+estimated previous-cycle deadline, a passed deadline in each cycle state,
+duplicate ids, a declared venue absent from the shortlist, malformed JSON, both
+accepted top-level shapes, and an empty list. 60 passed in that suite, 10 in
+the installer, 18 in the upgrader.
+
+### Upgrading
+No delta change is required: the shortlist lives under
+`<construction>/requirements/`, which every scaffolded repo already has, and
+the `venues` check is silent until a shortlist exists. The delta template gains
+a comment pointing at `/research:find-venue` for repos whose venue is still
+open. `RELEASED-HASHES.json` is regenerated for the new `research-checks.mjs`,
+so `upgrade.mjs` will refresh an unmodified copy in an adopting repo.
+
 ## 1.10.0 — 2026-11-16
 
 One release so each adopting repo gets one upgrade PR. Design:
